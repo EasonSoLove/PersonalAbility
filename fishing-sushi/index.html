@@ -788,6 +788,27 @@
 
   .tier-chip { display: inline-block; padding: 1px 8px; border: 1px solid currentColor; font-size: 10px; letter-spacing: 2px; }
   .tier-count { color: var(--faint); font-size: 10px; }
+  .tier-bonus {
+    font-size: 10px; letter-spacing: 1px;
+    color: var(--gold); border: 1px solid #6b4f27;
+    padding: 1px 6px;
+  }
+
+  /* 图鉴页底部的重新开始 */
+  .dex-foot {
+    margin-top: 26px; padding-top: 16px;
+    border-top: 1px solid var(--line-soft);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .dex-foot button {
+    background: var(--panel-2); color: var(--faint);
+    border: 1px solid var(--line);
+    padding: 6px 16px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: 2px;
+    cursor: pointer;
+  }
+  .dex-foot button:hover { border-color: var(--danger); color: var(--danger); }
+  .dex-foot-hint { font-size: 10px; color: var(--faint); }
 
   .tier-row {
     display: grid;
@@ -1119,6 +1140,11 @@
           <span class="info" id="staff-info"></span>
           <button id="btn-hire">招 人</button>
         </div>
+        <div class="shop-bar">
+          <span class="lbl">时 长</span>
+          <span class="info" id="hours-info"></span>
+          <button id="btn-hours" disabled>买 断</button>
+        </div>
         <div class="menu-slots" id="menu-slots"></div>
         <div class="stock-head">
           <span>冷库</span>
@@ -1180,6 +1206,10 @@
       <div class="progress">已收集 <b id="dex-progress">0</b> / 128</div>
     </div>
     <div id="dex"></div>
+    <div class="dex-foot">
+      <button id="btn-restart-game">重 新 开 始</button>
+      <span class="dex-foot-hint">清空存档，从头再开一家店</span>
+    </div>
   </section>
 
 </div>
@@ -1313,6 +1343,7 @@ function freshState() {
     ended: false,
     dex: {},
     lastNight: null,
+    battleLockDay: 0,   // 对决失败后，早于该天不可再挑战
   };
 }
 
@@ -1415,7 +1446,9 @@ function tierComplete(tierId) {
 
 function priceOf(fish) {
   const tier = TIER_BY_ID[fish.tier];
-  return Math.round(tier.price * FORM[formOf(fish)].coef);
+  // 图鉴里程碑：该品级全收集 → 售价 +5%（DESIGN §10）
+  const bonus = tierComplete(fish.tier) ? 1.05 : 1;
+  return Math.round(tier.price * FORM[formOf(fish)].coef * bonus);
 }
 
 /* ==========================================================
@@ -1507,12 +1540,13 @@ function succeed() {
   // 料理高手（厨房）出肉 +10%（DESIGN §8.2）
   const portions = Math.round(portionsOf(fish, kg) * (hasSkill('cook', 'kitchen') ? 1.1 : 1));
 
-  let isNew = false, newRecord = false;
+  let isNew = false, newRecord = false, tierDone = false;
   const rec = state.dex[fish.id];
   if (!rec) {
     // 形态随首获摇定并永久写入存档（DESIGN §5.3）
     state.dex[fish.id] = { count: 1, maxKg: kg, form: rollForm() };
     isNew = true;
+    tierDone = tierComplete(fish.tier);
   } else {
     rec.count += 1;
     if (kg > rec.maxKg) { rec.maxKg = kg; newRecord = true; }
@@ -1530,6 +1564,10 @@ function succeed() {
   showCard(fish, kg, portions, isNew, newRecord);
   render();
   renderCatchList();
+
+  if (tierDone) {
+    setStatus(`<b>${TIER_BY_ID[fish.tier].name}品级全收集</b> · 该品级菜品售价 +5%`);
+  }
 }
 
 function showCard(fish, kg, portions, isNew, newRecord) {
@@ -1634,6 +1672,7 @@ function renderMenu() {
 
   renderShopBar();
   renderStaffBar();
+  renderHoursBar();
   renderStock();
 }
 
@@ -1924,8 +1963,15 @@ function endService() {
 
   if (battle) {
     const win = svc.revenue >= battle.target;
-    if (win) state.shopLevel = battle.shopLevel;
-    svc.battleResult = { win, rival: battle.rival, target: battle.target };
+    if (win) {
+      state.shopLevel = battle.shopLevel;
+      state.battleLockDay = 0;
+    } else {
+      // 失败：下个周日才能再战；若当天恰好是周日（day%7===0）则顺延 7 天
+      const d = state.day;
+      state.battleLockDay = (d % 7 === 0) ? d + 7 : d + (7 - d % 7);
+    }
+    svc.battleResult = { win, rival: battle.rival, target: battle.target, lockDay: state.battleLockDay };
   }
 
   state.lastNight = {
@@ -2038,7 +2084,7 @@ function renderSettle() {
     const r = svc.battleResult;
     note = r.win
       ? `<b style="color:#35b87a">赢了 ${r.rival}，店铺升级。</b><br>` + note
-      : `<b style="color:#ff4d6d">输给了 ${r.rival}</b>（${fmt(svc.revenue)} / ${fmt(r.target)} 金）<br>` + note;
+      : `<b style="color:#ff4d6d">输给了 ${r.rival}</b>（${fmt(svc.revenue)} / ${fmt(r.target)} 金，第 ${r.lockDay} 天可再战）<br>` + note;
   }
 
   if (canEnd()) {
@@ -2324,6 +2370,47 @@ function openHire() {
    ========================================================== */
 function nextShop() { return SHOPS[state.shopLevel] || null; }
 
+/* ---------- 营业时长买断（DESIGN §7.4） ---------- */
+function nextHours() { return HOURS[state.hoursLevel + 1] || null; }
+
+function renderHoursBar() {
+  const cur = HOURS[state.hoursLevel];
+  const nx = nextHours();
+  const info = document.getElementById('hours-info');
+  const btn = document.getElementById('btn-hours');
+  if (!info) return;
+
+  if (!nx) {
+    info.innerHTML = `<b>${cur.seconds} 秒</b> · 已到顶`;
+    btn.disabled = true;
+    btn.textContent = '已 满';
+    return;
+  }
+
+  const ok = state.coins >= nx.price;
+  info.innerHTML = `<b>${cur.seconds} 秒</b> → ${nx.seconds} 秒　` +
+    `<span class="${ok ? 'ok' : 'need'}">${fmt(nx.price)} 金</span>`;
+  btn.disabled = !ok;
+  btn.textContent = ok ? '买 断' : '钱不够';
+}
+
+function buyHours() {
+  const nx = nextHours();
+  if (!nx || state.coins < nx.price) return;
+  state.coins -= nx.price;
+  state.hoursLevel = nx.level;
+
+  // 还在摆菜阶段：当晚这一场立即按新时长开张（buildMenu 已用旧值预置过）
+  if (rt.stage === 'menu') {
+    svc.timeLeft = HOURS[state.hoursLevel].seconds;
+    svc.total = svc.timeLeft;
+  }
+
+  render();
+  renderHoursBar();
+  setStatus(`营业时长延长到 <b>${HOURS[state.hoursLevel].seconds} 秒</b> · 过夜后才会存档`);
+}
+
 function battleOf(shopLevel) { return BATTLES.find(b => b.toShop === shopLevel) || null; }
 
 function renderShopBar() {
@@ -2341,14 +2428,18 @@ function renderShopBar() {
 
   const ready = state.rodTier >= next.rodTier;
   const b = battleOf(next.level);
+  const locked = !!b && state.battleLockDay > state.day;
 
   info.innerHTML =
     `<b>${currentShop().name}</b> → ${next.name}　` +
     `<span class="${ready ? 'ok' : 'need'}">需 ${TIER_BY_ID[next.rodTier].name}竿（当前 ${TIER_BY_ID[state.rodTier].name}）</span>` +
-    (b ? `　对手 <b>${b.rival}</b>　目标 ${fmt(b.target)} 金` : '　无对决，达标即升');
+    (b ? `　对手 <b>${b.rival}</b>　目标 ${fmt(b.target)} 金` : '　无对决，达标即升') +
+    (locked ? `　<span class="need">第 ${state.battleLockDay} 天起可再战</span>` : '');
 
-  btn.disabled = !ready;
-  btn.textContent = b ? (ready ? '挑 战' : '未达标') : (ready ? '升 级' : '未达标');
+  btn.disabled = !ready || locked;
+  btn.textContent = locked
+    ? '下周再战'
+    : (b ? (ready ? '挑 战' : '未达标') : (ready ? '升 级' : '未达标'));
 }
 
 function openBattle() {
@@ -2374,7 +2465,7 @@ function openBattle() {
       <div class="battle-line"><span>招牌</span><b>${b.signature}</b></div>
       <div class="battle-line"><span>报名费</span><b class="bad">${fmt(b.fee)} 金</b></div>
       <div class="battle-line"><span>目标营收</span><b class="gold">${fmt(b.target)} 金</b></div>
-      <div class="battle-line"><span>规则</span><b>60 秒 · 顾客耐心减半</b></div>`;
+      <div class="battle-line"><span>规则</span><b>60 秒 · 耐心减半 · 菜单格 −1</b></div>`;
     document.getElementById('btn-start-battle').textContent = '开 始';
   }
 
@@ -2397,13 +2488,21 @@ function doBattle() {
     return;
   }
 
+  if (state.battleLockDay > state.day) { msg.textContent = `第 ${state.battleLockDay} 天起可再战`; return; }
   if (state.coins < b.fee) { msg.textContent = '报名费不够'; return; }
 
   state.coins -= b.fee;
   svc.battle = { target: b.target, rival: b.rival, shopLevel: next.level };
 
+  // 对决菜单格 −1：超出的菜直接撤下，退回冷库（DESIGN §9.2）
+  const cap = Math.max(1, currentShop().menuSlots - 1);
+  let cut = 0;
+  if (svc.menu.length > cap) { cut = svc.menu.length - cap; svc.menu.length = cap; }
+
   document.getElementById('modal-battle').classList.remove('show');
   startService(true);
+
+  if (cut) toast(`菜单格 −1，撤下 ${cut} 道菜`);
 }
 
 /* ==========================================================
@@ -2598,10 +2697,12 @@ function renderDex() {
 
     const title = document.createElement('div');
     title.className = 'tier-title';
+    const done = got === list.length;
     title.innerHTML =
       `<span class="tier-chip" style="color:${tier.color}">${tier.name}</span>` +
       `<span class="tier-count">${got} / ${list.length}</span>` +
-      `<span class="tier-count">每份 ${fmt(tier.price)} 金</span>`;
+      `<span class="tier-count">基准 ${fmt(tier.price)} 金</span>` +
+      (done ? '<span class="tier-bonus">全收集 · 菜品 +5%</span>' : '');
     block.appendChild(title);
 
     const row = document.createElement('div');
@@ -2700,6 +2801,9 @@ document.getElementById('btn-close').addEventListener('click', () => {
 /* 招募 */
 document.getElementById('btn-hire').addEventListener('click', openHire);
 
+/* 营业时长买断 */
+document.getElementById('btn-hours').addEventListener('click', buyHours);
+
 /* 店员详情 */
 document.getElementById('btn-close-staff').addEventListener('click', () => {
   document.getElementById('modal-staff').classList.remove('show');
@@ -2733,6 +2837,14 @@ document.getElementById('btn-start-battle').addEventListener('click', doBattle);
 /* 结局 */
 document.getElementById('btn-restart').addEventListener('click', () => {
   if (!confirm('重新开一家？当前进度会清空。')) return;
+  resetSave();
+  location.reload();
+});
+
+/* 图鉴页：重新开始（正式入口，调试面板那份保留） */
+document.getElementById('btn-restart-game').addEventListener('click', () => {
+  const d = state.day, n = Object.keys(state.dex).length;
+  if (!confirm(`重新开一家？第 ${d} 天、图鉴 ${n}/128 的进度会全部清空，无法撤销。`)) return;
   resetSave();
   location.reload();
 });
