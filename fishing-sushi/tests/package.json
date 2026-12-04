@@ -1,0 +1,12 @@
+{
+  "name": "fishing-sushi-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "像素美术层测试（Playwright + 系统 Edge，无浏览器下载）",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
