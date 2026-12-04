@@ -1379,6 +1379,30 @@ function setStatus(html) { document.getElementById('bar-status').innerHTML = htm
 function currentRod() { return RODS[state.rodTier - 1]; }
 function currentShop() { return SHOPS[state.shopLevel - 1]; }
 
+/* ----------------------------------------------------------
+   价格 / 菜名 / 形态：统一读取入口
+   形态（寿司/刺身/炙烤）在首次捕获时确定，记在 state.dex[id].form；
+   旧存档或无记录时回落到 data.js 的默认形态，因此本层不改变现有输出。
+   ---------------------------------------------------------- */
+function formOf(fish) {
+  const rec = state.dex[fish.id];
+  return (rec && rec.form) || fish.form;
+}
+
+function dishNameOf(fish) {
+  return dishName(fish.name, formOf(fish));
+}
+
+/** 该品级是否已全收集（图鉴里程碑用，批 4 接入 priceOf） */
+function tierComplete(tierId) {
+  return fishesOfTier(tierId).every(f => state.dex[f.id]);
+}
+
+function priceOf(fish) {
+  const tier = TIER_BY_ID[fish.tier];
+  return Math.round(tier.price * FORM[formOf(fish)].coef);
+}
+
 /* ==========================================================
    钓鱼
    ========================================================== */
@@ -1493,14 +1517,14 @@ function showCard(fish, kg, portions, isNew, newRecord) {
   el.card.innerHTML = `
     <div class="ctier" style="color:${tier.color}">${tier.name}</div>
     <div class="cname">${fish.name}</div>
-    <div class="cdish">${fish.dish}</div>
+    <div class="cdish">${dishNameOf(fish)}</div>
     <div class="cstats">
       <div class="cstat">体重<b>${fmtKg(kg)}</b></div>
       <div class="cstat">出肉<b>${portions} 份</b></div>
-      <div class="cstat">单价<b>${fmt(fish.price)}</b></div>
+      <div class="cstat">单价<b>${fmt(priceOf(fish))}</b></div>
     </div>
     ${isNew ? '<div class="cnew">NEW</div>' : (newRecord ? '<div class="cnew">最大记录</div>' : '')}
-    <div class="cval">预计产值 <b>${fmt(fish.price * portions)}</b> 金</div>
+    <div class="cval">预计产值 <b>${fmt(priceOf(fish) * portions)}</b> 金</div>
   `;
   el.cardLayer.classList.add('show');
   el.hint.textContent = isNew ? '图鉴新增一条！点击关闭' : '点击关闭';
@@ -1614,7 +1638,7 @@ function renderStock() {
     const t = TIER_BY_ID[fish.tier];
     const used = svc.menu.some(m => m.fishId === fish.id);
     return `<div class="stock-item ${used ? 'used' : ''}" data-add="${fish.id}" style="--tc:${t.color}">
-      <div class="sin">${fish.dish}</div>
+      <div class="sin">${dishNameOf(fish)}</div>
       <div class="sout">
         <span>${t.name} · ${inv.n} 条</span>
         <span style="color:#e0b83c">${inv.p} 份</span>
@@ -1638,8 +1662,8 @@ function addToMenu(fishId) {
 
   svc.menu.push({
     fishId,
-    dish: fish.dish,
-    price: fish.price,
+    dish: dishNameOf(fish),
+    price: priceOf(fish),
     total: inv.p,
     left: inv.p,
     color: TIER_BY_ID[fish.tier].color,
@@ -2504,7 +2528,7 @@ function renderDex() {
       cell.className = 'fish-cell ' + (rec ? 'unlocked' : 'locked');
       cell.style.setProperty('--tier-color', tier.color);
       cell.title = rec
-        ? `${fish.name} · ${fish.dish} · 最重 ${fmtKg(rec.maxKg)} · 累计 ${rec.count} 条`
+        ? `${fish.name} · ${dishNameOf(fish)} · 最重 ${fmtKg(rec.maxKg)} · 累计 ${rec.count} 条`
         : '未发现';
 
       cell.innerHTML = rec
