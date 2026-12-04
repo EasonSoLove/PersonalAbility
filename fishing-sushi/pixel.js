@@ -35,10 +35,21 @@
      PART 1 · 颜色
      ======================================================== */
   var rgbCache = new Map();
+  var HEX6 = /^#[0-9a-fA-F]{6}$/;
+  var badColorSeen = false;
   function rgb(h) {
     var v = rgbCache.get(h);
     if (!v) {
-      v = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+      if (typeof h !== 'string' || !HEX6.test(h)) {
+        // 非 6 位十六进制一律回退洋红：写错颜色会立刻在画面上看到，而不是静默变成 NaN
+        if (!badColorSeen && typeof console !== 'undefined') {
+          console.warn('[px] 非法颜色值：', h);
+          badColorSeen = true;
+        }
+        v = [255, 0, 255];
+      } else {
+        v = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+      }
       rgbCache.set(h, v);
     }
     return v;
@@ -323,7 +334,8 @@
   /* ---------- 4.1 轮廓剖面 ---------- */
   /** 返回 x 处鱼的半高（体高的一半），t: 0 头 → 1 尾 */
   function halfHeight(p, t) {
-    var hh = Math.min(p.bodyH / 2, 4.5);
+    // 下限 1.5：bodyH=2 时若只有 2 行，鱼会退化成一条线（无暗面、无体积）
+    var hh = Math.min(Math.max(p.bodyH / 2, 1.5), 4.5);
     var hr = p.headRatio;
     var taperStart = 0.62;
     var f;
@@ -450,30 +462,47 @@
 
     if (sil) return;
 
+    /* 细节一律用 ink 落笔：只在体表已有的不透明像素上改色。
+       这样彩图与剪影逐像素同轮廓（§4.3），细长鱼的眼/鳃/斑也不会戳出体型。 */
+    var bodyMask = opts.mask || null;
+    function ink(x, y, c) {
+      x = Math.round(x); y = Math.round(y);
+      if (x < 0 || y < 0 || x >= B.w || y >= B.h) return;
+      // 有掩码就照掩码：外发光档会先把体表外 1px 变不透明，只查 alpha 会让细节漏到光环上
+      if (bodyMask) {
+        if (!bodyMask[y * B.w + x]) return;
+      } else if (!B.d[(y * B.w + x) * 4 + 3]) {
+        return;
+      }
+      B.set(x, y, c);
+    }
+
     // 眼
     var ex = x0 + Math.max(0, Math.round(p.eyePos * L) - 1);
     var eh = halfHeight(p, (ex - x0 + 0.5) / L);
     var ey = Math.round(cy - eh * 0.34);
-    B.set(ex, ey, C.eye);
-    B.set(ex, ey + 1, C.eye);
-    B.set(ex + 1, ey + 1, mix(C.body, '#ffffff', 0.6));
+    ink(ex, ey, C.eye);
+    ink(ex, ey + 1, C.eye);
+    ink(ex + 1, ey + 1, mix(C.body, '#ffffff', 0.6));
 
     // 鳃线
     var gillX = x0 + Math.round(p.headRatio * L);
     var gh2 = halfHeight(p, p.headRatio);
-    B.line(gillX, Math.round(cy - gh2 * 0.6), gillX, Math.round(cy + gh2 * 0.6), C.dark);
+    for (var gy = Math.round(cy - gh2 * 0.6); gy <= Math.round(cy + gh2 * 0.6); gy++) {
+      ink(gillX, gy, C.dark);
+    }
 
     // 细节标记（6 种）
     if (p.detail === 'stripe') {
       for (var sx = x0 + 2; sx < xEnd - 1; sx += 2) {
         var sh = halfHeight(p, (sx - x0) / L);
-        B.set(sx, Math.round(cy - sh * 0.15), C.dark);
+        ink(sx, cy - sh * 0.15, C.dark);
       }
     } else if (p.detail === 'band') {
       for (var bx = x0 + 3; bx < xEnd - 1; bx += 3) {
         var bh = halfHeight(p, (bx - x0) / L);
         for (var by2 = Math.round(cy - bh * 0.7); by2 <= Math.round(cy + bh * 0.5); by2++) {
-          B.set(bx, by2, C.dark);
+          ink(bx, by2, C.dark);
         }
       }
     } else if (p.detail === 'spot') {
@@ -481,19 +510,19 @@
       pts.forEach(function (pt) {
         var px2 = x0 + Math.round(pt[0] * L);
         var ph = halfHeight(p, pt[0]);
-        B.set(px2, Math.round(cy + pt[1] * ph), C.light);
+        ink(px2, cy + pt[1] * ph, C.light);
       });
     } else if (p.detail === 'speck') {
       for (var kx = x0 + 2; kx < xEnd; kx += 3) {
         var kh = halfHeight(p, (kx - x0) / L);
-        B.set(kx, Math.round(cy - kh * 0.1), C.light);
-        B.set(kx + 1, Math.round(cy + kh * 0.35), C.dark);
+        ink(kx, cy - kh * 0.1, C.light);
+        ink(kx + 1, cy + kh * 0.35, C.dark);
       }
     } else if (p.detail === 'edge') {
       for (var ex2 = x0; ex2 < xEnd; ex2++) {
         var eh2 = halfHeight(p, (ex2 - x0 + 0.5) / L);
-        B.set(ex2, Math.round(cy - eh2), C.light);
-        B.set(ex2, Math.round(cy + eh2 - 1), C.dark);
+        ink(ex2, cy - eh2, C.light);
+        ink(ex2, cy + eh2 - 1, C.dark);
       }
     }
 
@@ -512,18 +541,18 @@
 
   /* ---------- 光效：基于轮廓掩码，保证光晕贴着体型而不是外接矩形 ---------- */
   var maskData = null, maskBuf = null;
-  var mask = new Uint8Array(FISH_GRID * FISH_GRID);
 
+  /** 轮廓掩码：每次返回独立数组，调用方持有期间不会被下一次调用改写 */
   function shapeMask(p) {
     if (!maskData) {
       maskData = new Uint8ClampedArray(FISH_GRID * FISH_GRID * 4);
       maskBuf = buffer(maskData, FISH_GRID, FISH_GRID);
     }
     maskData.fill(0);
-    mask.fill(0);
     drawBody(maskBuf, p, null, { silhouette: true });
-    for (var i = 0; i < mask.length; i++) mask[i] = maskData[i * 4 + 3] ? 1 : 0;
-    return mask;
+    var m = new Uint8Array(FISH_GRID * FISH_GRID);
+    for (var i = 0; i < m.length; i++) m[i] = maskData[i * 4 + 3] ? 1 : 0;
+    return m;
   }
 
   /**
@@ -551,7 +580,7 @@
       }
     }
 
-    drawBody(B, p, pal, { silhouette: sil, glow: glow });
+    drawBody(B, p, pal, { silhouette: sil, glow: glow, mask: m });
 
     // 档 1：描边提亮 —— 体表上沿一圈亮边
     if (glow === 1) {
@@ -636,6 +665,41 @@
   }
   function thumbCacheSize() { return thumbCache.size; }
   function clearThumbCache() { thumbCache.clear(); }
+
+  /* ---------- 小图标（芥末罐 2 帧，§7.3） ---------- */
+  function wasabiIcon(frame, size) {
+    var S = 16;
+    var d = new Uint8ClampedArray(S * S * 4);
+    var B = buffer(d, S, S);
+
+    // 研钵
+    B.oval(8, 10, 6, 3, '#7d6c58', '#5a4a3c');
+    B.rect(2, 7, 13, 2, '#94826c');
+    B.oval(8, 7, 6, 2, '#a4917a', '#8a7862');
+    // 芥末
+    B.oval(8, 7, 4, 1, '#a8d63f', '#7ea828');
+    B.oval(7, 6, 2, 1, '#bfe668', '#a8d63f');
+    // 研磨杵（2 帧左右摆）
+    var dx = frame ? 2 : -1;
+    B.line(11 + dx, 0, 9, 6, '#c2baaa');
+    B.line(12 + dx, 0, 10, 6, '#8f8778');
+    B.oval(12 + dx, 1, 1, 2, '#ddd6c8', '#b9b0a0');
+
+    if (typeof document === 'undefined') return null;
+    var key = 'wasabi|' + frame + '|' + size;
+    var hit = thumbCache.get(key);
+    if (hit) return hit;
+    var cv = document.createElement('canvas');
+    cv.width = size; cv.height = size;
+    var ctx = cv.getContext('2d');
+    if (!ctx) return null;
+    var img = ctx.createImageData(size, size);
+    img.data.set(upscale(d, S, S, size, size));
+    ctx.putImageData(img, 0, 0);
+    if (thumbCache.size >= THUMB_MAX) thumbCache.delete(thumbCache.keys().next().value);
+    thumbCache.set(key, cv);
+    return cv;
+  }
 
   /* ========================================================
      PART 5 · 人形部件（§5.1 §5.2，共 21 个）
@@ -935,9 +999,10 @@
     return pal;
   }
 
-  /** 裁剪前 n 行（体型/年龄差异靠裁行实现，§5.1） */
+  /** 保留顶部 n 行、裁掉下半（体型差异靠裁行实现，§5.1）。
+   *  keep 省略 / <=0 / >= 原长 都视为不裁——本项目不存在「裁成 0 行」的用法。 */
   function cropTop(rows, keep) {
-    if (!keep || keep >= rows.length) return rows;
+    if (keep == null || keep <= 0 || keep >= rows.length) return rows;
     return rows.slice(0, keep);
   }
 
@@ -955,9 +1020,10 @@
     var propRows = spec.prop ? PX_PROP[spec.prop] : null;
 
     var hh = headRows.length, bh = bodyRows.length;
-    var legOffset = spec.sit ? 2 : 0;
     var total = hh + bh + (spec.sit ? 0 : legRows.length);
     var top = y - total;
+    // 坐姿：腿部网格只用最后两行（膝/脚），要对齐到 24px 人物的底沿而不是脚下沿
+    var legY = spec.sit ? (top + total - legRows.length) : (top + hh + bh);
 
     var flip = spec.facing === -1;
     function stampRows(rows, sx, sy, p) {
@@ -972,10 +1038,10 @@
     }
     function stampAll(rows, sx, sy) { stampRows(rows, sx, sy, pal); }
 
-    // 腿（先画，被躯干遮住上沿）
-    stampAll(legRows, x - 7, top + hh + bh + legOffset);
     // 躯干
     stampAll(bodyRows, x - 7, top + hh);
+    // 腿：站姿在躯干之下、互不重叠；坐姿膝盖两行压在躯干底沿，必须后画才看得见
+    stampAll(legRows, x - 7, legY);
     // 头
     stampAll(headRows, x - 7, top);
     // 帽（与发顶重叠，不额外增高，§5.2；可换独立帽色）
@@ -997,7 +1063,7 @@
   var TROUSERS = ['#3a3a48', '#4a3a2a', '#2f3a4a'];
   // 体型差异靠裁躯干行数：瘦 6 / 普通 7 / 壮 8
   var BUILDS = [
-    { key: 'slim', headRows: 16, bodyRows: 7 },
+    { key: 'slim', headRows: 16, bodyRows: 6 },
     { key: 'adult', headRows: 16, bodyRows: 7 },
     { key: 'stout', headRows: 16, bodyRows: 8 },
   ];
@@ -1055,6 +1121,7 @@
         hair: '#2a2228', skin: SKINS[1], cloth: '#33404f',
         clothDark: '#232c37', clothHi: '#4d5d70', trim: '#e9e4d8', legs: '#2b3340',
       },
+      // 帽覆盖头 0–4 行、眼在第 10 行，不需要上移，包围盒保持 20×30
       hat: 'chef', hatDy: 0, prop: SKILL_PROP[skillKey] || null,
       // 厨师帽是白帽，与深色制服分开取色
       hatPal: { c: '#e9e4d8', C: '#ffffff', m: '#c3bcac', d: '#c3bcac' },
@@ -1241,7 +1308,7 @@
     var anim = [];
 
     // 1) 吊灯：3 盏，灯芯亮度 2 档交替
-    anim.push(function (B, t) {
+    anim.push(ambient(function (B, t) {
       var xs = [62, 106, 150];
       for (var i = 0; i < 3; i++) {
         var lx = xs[i];
@@ -1252,10 +1319,10 @@
         B.set(lx, 5, on ? '#fff0c0' : '#c9a24a');
         B.set(lx, 11, '#2a1c12');
       }
-    });
+    }));
 
     // 2) 蒸汽：吧台后 3 缕
-    anim.push(function (B, t) {
+    anim.push(ambient(function (B, t) {
       for (var i = 0; i < 3; i++) {
         var baseX = 76 + i * 30;
         for (var k = 0; k < 6; k++) {
@@ -1265,7 +1332,7 @@
           B.set(xx, yy, k < 2 ? '#8a7a68' : '#6b5b4a');
         }
       }
-    });
+    }));
 
     // 3) 员工（吧台后，脚底 y=38；画完重画整条吧台盖掉腿）
     anim.push(function (B, t) {
@@ -1294,7 +1361,7 @@
         var phase = i * 1.7;
         var bob = Math.round(Math.sin(t * 2.1 + phase) * 0.5);
         if (g.state === 'eat') bob += 1;
-        var look = seat._look || guestLook(i);
+        var look = guestLook(seat._lookN != null ? seat._lookN : i);
         // 眨眼：每 3.7 秒一瞬（§5.3 idle 的附加细节）
         var blink = (t % 3.7) < 0.16;
         var sp = guestSpec(look, g.rare, blink);
@@ -1333,6 +1400,9 @@
   /* ========================================================
      PART 9 · 场景装配与调度
      ======================================================== */
+  /** 标记为「环境动画」：prefers-reduced-motion 命中时跳过，状态闭包照常执行 */
+  function ambient(fn) { fn.ambient = true; return fn; }
+
   function sceneOf(base, anim, phase, tint) {
     return { base: base, anim: anim || [], phase: phase || 0, tint: tint || null };
   }
@@ -1361,7 +1431,7 @@
       { x: 132, y: 5, s: 1.0, sp: 1.1 },
       { x: 178, y: 18, s: 0.8, sp: 1.5 },
     ];
-    anim.push(function (B, t) {
+    anim.push(ambient(function (B, t) {
       for (var i = 0; i < clouds.length; i++) {
         var c = clouds[i];
         var span = W + 40;
@@ -1371,10 +1441,10 @@
         B.oval(x, y, w, h2, '#dfe6dd', '#c3cec6');
         B.oval(x - 4, y + 1, Math.round(w * 0.6), Math.max(1, h2 - 1), '#e8eee6', '#cdd8cf');
       }
-    });
+    }));
 
     // 海面高光点闪烁
-    anim.push(function (B, t) {
+    anim.push(ambient(function (B, t) {
       var f = Math.floor(t * 2.2);
       for (var y = LAYOUT.HORIZON + 2; y < 78; y += 2) {
         for (var x = (y * 7) % 5; x < W; x += 5) {
@@ -1383,12 +1453,13 @@
           else if (k === 9) B.set(x, y, '#14434f');
         }
       }
-    });
+    }));
 
     // 浮标 + 涟漪 + 事件层（水花 / 鱼影 / 「!」）
     anim.push(function (B, t) {
       var st = getState();
       var phase = st.phase || 'idle';
+      if (phase !== 'idle' && phase !== 'waiting' && phase !== 'biting' && phase !== 'card') phase = 'idle';
       var bx = LAYOUT.water.bobberX;
       var by = LAYOUT.water.y;
       var frame = Math.floor(t * 2) % 2;
@@ -1487,7 +1558,11 @@
     if (!canvas || !scene) return false;
     ensureFrame();
     frameData.set(scene.base);
-    for (var i = 0; i < scene.anim.length; i++) scene.anim[i](frameBuf, t + (scene.phase || 0));
+    for (var i = 0; i < scene.anim.length; i++) {
+      var step = scene.anim[i];
+      if (reduced && step.ambient) continue;          // 只冻结环境动效
+      step(frameBuf, reduced ? 0 : t + (scene.phase || 0));
+    }
 
     var ctx = canvas.getContext('2d');
     if (!ctx) return false;
@@ -1527,6 +1602,16 @@
     return Date.now() / 1000;
   }
 
+  function safePaint(canvas, v, t) {
+    try {
+      paint(canvas, v.scene, t);
+    } catch (e) {
+      // 单个场景出错只废掉这一块，不能让整轮 tick 中断（否则会固定每 110ms 复现）
+      v.fails = (v.fails || 0) + 1;
+      if (v.fails === 1 && typeof console !== 'undefined') console.warn('[px] 推帧失败', e);
+    }
+  }
+
   function tick() {
     var t = now();
     var hidden = typeof document !== 'undefined' && document.hidden;
@@ -1534,7 +1619,7 @@
       if (!canvas.isConnected) { live.delete(canvas); if (io) io.unobserve(canvas); return; }
       if (hidden) return;
       if (!v.visible) return;
-      paint(canvas, v.scene, reduced ? 0 : t);
+      safePaint(canvas, v, reduced ? 0 : t);
     });
     if (!live.size && timer) { clearInterval(timer); timer = 0; }
   }
@@ -1543,8 +1628,9 @@
     if (!canvas) return;
     live.set(canvas, { scene: scene, visible: true });
     if (io) io.observe(canvas);
-    paint(canvas, scene, reduced ? 0 : now());
-    if (!reduced && !timer) timer = setInterval(tick, FPS_MS);
+    safePaint(canvas, live.get(canvas), reduced ? 0 : now());
+    // reduced-motion 也必须重绘：客人入座、员工落位、脏桌都是状态而不是动效
+    if (!timer) timer = setInterval(tick, FPS_MS);
   }
 
   function unmount(canvas) {
@@ -1628,7 +1714,7 @@
     TIER_PAL: TIER_PAL, TIER_GLOW: TIER_GLOW,
     FISH_PX: FISH_PX,
     buffer: buffer, mix: mix, tone: tone, rgb: rgb,
-    fishPixels: fishPixels, fishImage: fishImage,
+    fishPixels: fishPixels, fishImage: fishImage, wasabiIcon: wasabiIcon,
     thumbCacheSize: thumbCacheSize, clearThumbCache: clearThumbCache,
     drawFish: drawFish, drawChar: drawChar,
     PX_HEAD: PX_HEAD, PX_BODY: PX_BODY, PX_LEGS: PX_LEGS, PX_HAT: PX_HAT, PX_PROP: PX_PROP,

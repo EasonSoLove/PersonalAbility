@@ -1047,6 +1047,126 @@
   .battle-line b { color: var(--text); }
   .battle-line b.gold { color: var(--gold); }
   .battle-line b.bad { color: var(--danger); }
+
+  /* ==========================================================
+     像素层（ART-PIXEL §9）
+     canvas 铺满舞台，DOM 只留热区与气泡。
+     只有挂 .px 时启用；无 JS、PX 加载失败或 ?nopx=1 时退回上面的盒子布局。
+     ========================================================== */
+  .px .stage-canvas {
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .px .water { display: block; background: #0a1f30; }
+  .px .water::after { display: none; }
+  .px .surface,
+  .px .bobber,
+  .px .alert,
+  .px .ripple { display: none !important; }
+
+  .px .dining {
+    display: block;
+    position: relative;
+    padding: 0;
+    min-height: 0;
+    height: 288px;
+    background: #0f151d;
+    overflow: hidden;
+  }
+
+  /* 座位退成 20×24 逻辑单位的透明热区，尺寸与位置由 LAYOUT × 缩放倍数算出 */
+  .px .seat {
+    position: absolute;
+    width: 60px; height: 72px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    opacity: 1;
+    display: block;
+    transition: none;
+    z-index: 2;
+  }
+  .px .seat.empty,
+  .px .seat.seated,
+  .px .seat.eating,
+  .px .seat.dirty { background: transparent; border: 0; opacity: 1; }
+
+  .px .seat.dirty { cursor: pointer; }
+  .px .seat.dirty::after {
+    content: "擦";
+    inset: auto 0 0 auto;
+    width: 13px; height: 13px;
+    font-size: 9px; line-height: 13px;
+    text-align: center;
+    background: rgba(107,79,39,.95);
+    color: #f0d9a8;
+    border: 1px solid #0a0f14;
+  }
+  .px .seat.cleaning::after {
+    content: "…";
+    inset: auto 0 0 auto;
+    width: 13px; height: 13px;
+    font-size: 9px; line-height: 13px;
+    text-align: center;
+    background: rgba(53,184,122,.92);
+    color: #06231a;
+    border: 1px solid #0a0f14;
+  }
+
+  .px .gbody { display: none !important; }
+
+  /* 气泡与耐心条挂在热区上沿 */
+  .px .bubble {
+    top: auto; bottom: 100%; left: 50%;
+    margin-bottom: 6px;
+    transform: translateX(-50%);
+    font-size: 9px;
+    padding: 2px 5px;
+    max-width: 96px;
+  }
+
+  .px .patience {
+    left: 50%; right: auto;
+    bottom: 100%;
+    transform: translateX(-50%);
+    margin-bottom: 2px;
+    width: 24px; height: 3px;
+  }
+
+  /* 图鉴鱼图 */
+  .fish-cell .fpic {
+    display: block;
+    width: 32px; height: 32px;
+    margin: 0 auto 3px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  /* 鱼卡片顶图 */
+  .fish-card .cpic {
+    display: block;
+    width: 64px; height: 64px;
+    margin: 0 auto 6px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  /* 芥末罐图标 */
+  .px .wasabi { position: relative; }
+  .wasabi .wjar {
+    position: absolute;
+    right: 6px; top: 6px;
+    width: 32px; height: 32px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    pointer-events: none;
+  }
 </style>
 </head>
 <body>
@@ -1092,6 +1212,7 @@
     <div class="stage-wrap">
       <div class="stage" style="position:relative">
         <div class="water" id="water">
+          <canvas class="stage-canvas" id="fish-canvas"></canvas>
           <div class="surface"></div>
           <div class="bobber" id="bobber"></div>
           <div class="alert" id="alert">!</div>
@@ -1311,6 +1432,7 @@
 </div>
 
 <script src="data.js"></script>
+<script src="pixel.js"></script>
 <script>
 /* ==========================================================
    CONFIG
@@ -1582,10 +1704,145 @@ function succeed() {
   }
 }
 
+/* ==========================================================
+   PIXEL LAYER（ART-PIXEL §9）
+   canvas 只画场景与角色，DOM 保留热区、气泡与一切文字。
+   撤掉 canvas（?nopx=1）后必须仍能凭 DOM 完整游玩。
+   ========================================================== */
+let PX_ON = !!(window.PX && !/[?&]nopx\b/.test(location.search));
+const px = {
+  fishScale: 3,
+  fish: null,        // 钓点 canvas
+  dining: null,      // 店堂 canvas
+  seats: [],         // 座位热区与气泡节点（两种模式共用）
+  jar: null,         // 芥末罐小 canvas
+  jarFrame: -1,
+};
+
+/** 整数倍缩放：容器宽度可容纳的最大整数，2× 兜底、3× 封顶（§2.1） */
+function pxScaleFor(availW, availH) {
+  const PXm = window.PX;
+  const s = Math.floor(Math.min(availW / PXm.W, availH / PXm.H));
+  return Math.max(2, Math.min(3, s));
+}
+
+function pxLayoutFishing() {
+  if (!PX_ON || !px.fish) return;
+  const PXm = window.PX;
+  const host = el.water;
+  const s = pxScaleFor(host.clientWidth || 624, host.clientHeight || 320);
+  px.fishScale = s;
+  px.fish.style.width = (PXm.W * s) + 'px';
+  px.fish.style.height = (PXm.H * s) + 'px';
+}
+
+function pxLayoutDining() {
+  if (!PX_ON || !px.dining) return;
+  const PXm = window.PX;
+  const room = document.getElementById('dining-room');
+  const s = pxScaleFor(room.clientWidth || 624, 288);
+  room.style.height = (PXm.H * s) + 'px';
+  px.dining.style.width = (PXm.W * s) + 'px';
+  px.dining.style.height = (PXm.H * s) + 'px';
+
+  // canvas 由 CSS 居中，可能落在半像素上；这里不做取整，热区才与画面严格同源
+  const ox = (room.clientWidth - PXm.W * s) / 2;
+  const oy = (room.clientHeight - PXm.H * s) / 2;
+  const L = PXm.LAYOUT;
+  px.seats.forEach((sn, i) => {
+    const p = L.seats[i];
+    if (!p) return;
+    sn.el.style.left = (ox + (p.x - L.SEAT_W / 2) * s) + 'px';
+    sn.el.style.top = (oy + (p.y - L.SEAT_H) * s) + 'px';
+    sn.el.style.width = (L.SEAT_W * s) + 'px';
+    sn.el.style.height = (L.SEAT_H * s) + 'px';
+  });
+}
+
+function pxStaffView() {
+  return state.staff.slice(0, 3).map(s => ({ skill: s.skill, ame: s.id === 'AME' }));
+}
+
+/** 建座位：canvas 模式只留热区与气泡；nopx 模式复原原盒子布局 */
+function buildSeats(n) {
+  const room = document.getElementById('dining-room');
+  room.innerHTML = '';
+  px.seats = [];
+  px.dining = null;
+
+  if (!PX_ON) {
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement('div');
+      d.className = 'seat empty';
+      d.dataset.i = i;
+      d.innerHTML = `<div class="bubble" style="display:none"></div>
+        <div class="gbody" style="display:none"></div>
+        <div class="patience" style="display:none"><i style="width:100%"></i></div>`;
+      room.appendChild(d);
+      px.seats.push(seatRef(d));
+    }
+    return;
+  }
+
+  const cv = document.createElement('canvas');
+  cv.className = 'stage-canvas';
+  cv.id = 'dining-canvas';
+  room.appendChild(cv);
+
+  for (let i = 0; i < n; i++) {
+    const d = document.createElement('div');
+    d.className = 'seat empty';
+    d.dataset.i = i;
+    d.innerHTML = `<div class="bubble" style="display:none"></div>
+      <div class="patience" style="display:none"><i style="width:100%"></i></div>`;
+    room.appendChild(d);
+    px.seats.push(seatRef(d));
+  }
+  px.dining = cv;
+  pxLayoutDining();
+  window.PX.mount(cv, window.PX.diningScene(() => ({
+    seats: svc.seats,
+    staff: pxStaffView(),
+  })));
+}
+
+function seatRef(node) {
+  return {
+    el: node,
+    bubble: node.querySelector('.bubble'),
+    pat: node.querySelector('.patience'),
+    bar: node.querySelector('.patience i'),
+    body: node.querySelector('.gbody'),
+  };
+}
+
+/** 芥末罐：2 帧研磨，按状态切帧（§7.3） */
+function pxWasabiJar() {
+  if (!PX_ON) return;
+  const host = document.getElementById('wasabi');
+  if (!host) return;
+  if (!px.jar) {
+    px.jar = document.createElement('canvas');
+    px.jar.className = 'wjar';
+    host.appendChild(px.jar);
+  }
+  const frame = svc.wasabi <= 0 ? 1 : (Math.floor(Date.now() / 700) % 2);
+  if (frame === px.jarFrame) return;
+  px.jarFrame = frame;
+  const src = window.PX.wasabiIcon(frame, 32);
+  if (!src) return;
+  px.jar.width = 32; px.jar.height = 32;
+  const ctx = px.jar.getContext('2d');
+  if (ctx) ctx.drawImage(src, 0, 0);
+}
+
+function pxTickJar() { if (PX_ON) pxWasabiJar(); }
+
 function showCard(fish, kg, portions, isNew, newRecord) {
   const tier = TIER_BY_ID[fish.tier];
   el.card.style.setProperty('--tc', tier.color);
   el.card.innerHTML = `
+    ${PX_ON ? '<canvas class="cpic" id="card-pic"></canvas>' : ''}
     <div class="ctier" style="color:${tier.color}">${tier.name}</div>
     <div class="cname">${fish.name}</div>
     <div class="cdish">${dishNameOf(fish)}</div>
@@ -1597,6 +1854,16 @@ function showCard(fish, kg, portions, isNew, newRecord) {
     ${isNew ? '<div class="cnew">NEW</div>' : (newRecord ? '<div class="cnew">最大记录</div>' : '')}
     <div class="cval">预计产值 <b>${fmt(priceOf(fish) * portions)}</b> 金</div>
   `;
+  // 卡片顶部换 64×64 像素鱼图（§6.2）
+  if (PX_ON) {
+    const pic = document.getElementById('card-pic');
+    const src = window.PX.fishImage(fish.id, 64);
+    if (pic && src) {
+      pic.width = 64; pic.height = 64;
+      const ctx = pic.getContext('2d');
+      if (ctx) ctx.drawImage(src, 0, 0);
+    }
+  }
   el.cardLayer.classList.add('show');
   el.hint.textContent = isNew ? '图鉴新增一条！点击关闭' : '点击关闭';
 
@@ -1757,6 +2024,8 @@ function flashMenu(msg) {
 
 /* ---------- 开门 ---------- */
 function startService(isBattle) {
+  // 重入保护：二次调用会覆盖 svc.timer、旧 interval 不清 → 时间双倍速
+  if (svc.running) return;
   if (!svc.menu.length) { flashMenu('至少上一道菜才能开门'); return; }
   if (!svc.menu.some(m => m.left > 0)) { flashMenu('这些菜都没份数了'); return; }
 
@@ -1776,17 +2045,11 @@ function startService(isBattle) {
     svc.patience = GUEST_PATIENCE;
   }
 
-  // 建座位 DOM
-  const room = document.getElementById('dining-room');
-  room.innerHTML = svc.seats.map((_, i) =>
-    `<div class="seat empty" data-i="${i}">
-      <div class="bubble" style="display:none"></div>
-      <div class="gbody" style="display:none"></div>
-      <div class="patience" style="display:none"><i style="width:100%"></i></div>
-    </div>`
-  ).join('');
+  // 建座位：canvas 模式只留透明热区 + 气泡，尺寸由 LAYOUT 换算
+  buildSeats(svc.seats.length);
 
   renderMenuLive();
+  renderService();
 
   svc.running = true;
   svc.timer = setInterval(tick, 100);
@@ -1881,6 +2144,9 @@ function spawnGuest() {
   // 稀有食客：魅力越高越容易来（5% + 魅力×1%，封顶 15%）
   const rare = Math.random() < Math.min(0.15, 0.05 + bestStat('charm') * 0.01);
 
+  // 外观：27 种组合里挑一个当前没在座的（§5.4 同屏不重复）
+  svc.seats[idx]._lookN = pickLookN(svc.seats);
+
   let picked;
   if (rare) {
     // 必点菜单上最贵的菜
@@ -1913,8 +2179,20 @@ function spawnGuest() {
 function leaveSeat(i, lost) {
   const seat = svc.seats[i];
   seat.guest = null;
+  seat._lookN = null;
   if (lost) svc.lost++;
   else if (Math.random() < DIRTY_RATE) seat.dirty = true;
+}
+
+/** 27 种客人外观里挑一个当前没在座的（在场最多 8 人） */
+function pickLookN(seats) {
+  const used = new Set();
+  seats.forEach(s => { if (s._lookN != null) used.add(s._lookN); });
+  for (let t = 0; t < 60; t++) {
+    const n = Math.floor(Math.random() * 27);
+    if (!used.has(n)) return n;
+  }
+  return Math.floor(Math.random() * 27);
 }
 
 function serve(i, silent) {
@@ -2041,41 +2319,39 @@ function renderService() {
   fill.className = pct <= 16 ? 'dry' : (pct <= 40 ? 'low' : '');
   document.getElementById('wasabi-num').textContent = Math.round(svc.wasabi);
   document.getElementById('wasabi').classList.toggle('dry', svc.wasabi <= 0);
+  pxWasabiJar();
 
+  // 只写「状态 → DOM」的最小集合：气泡文案、耐心条宽度、脏桌标记。
+  // 角色与桌椅由 pxTick 按 svc.seats 直接绘制，这里不再写任何位置/尺寸。
   svc.seats.forEach((seat, i) => {
-    const node = document.querySelector(`.seat[data-i="${i}"]`);
+    const node = px.seats[i];
     if (!node) return;
-
-    const bubble = node.querySelector('.bubble');
-    const body = node.querySelector('.gbody');
-    const pat = node.querySelector('.patience');
-    const bar = pat.querySelector('i');
     const g = seat.guest;
 
     if (g) {
-      node.className = 'seat ' + (g.state === 'eat' ? 'eating' : 'seated');
-      bubble.style.display = '';
-      body.style.display = '';
-      bubble.textContent = g.dish;
-      bubble.classList.toggle('rare', !!g.rare);
-      bubble.classList.toggle('eaten', g.state === 'eat');
+      node.el.className = 'seat ' + (g.state === 'eat' ? 'eating' : 'seated');
+      node.bubble.style.display = '';
+      node.bubble.textContent = g.dish;
+      node.bubble.classList.toggle('rare', !!g.rare);
+      node.bubble.classList.toggle('eaten', g.state === 'eat');
 
       if (g.state === 'wait') {
-        pat.style.display = '';
+        node.pat.style.display = '';
         const denom = svc.patience || GUEST_PATIENCE;
         const ratio = Math.max(0, g.patience / denom);
-        bar.style.width = (ratio * 100) + '%';
-        bar.className = ratio < 0.3 ? 'crit' : (ratio < 0.6 ? 'warn' : '');
+        node.bar.style.width = (ratio * 100) + '%';
+        node.bar.className = ratio < 0.3 ? 'crit' : (ratio < 0.6 ? 'warn' : '');
       } else {
-        pat.style.display = 'none';
+        node.pat.style.display = 'none';
       }
     } else {
-      node.className = 'seat ' +
+      node.el.className = 'seat ' +
         (seat.cleaning > 0 ? 'dirty cleaning' : (seat.dirty ? 'dirty' : 'empty'));
-      bubble.style.display = 'none';
-      body.style.display = 'none';
-      pat.style.display = 'none';
+      node.bubble.style.display = 'none';
+      node.pat.style.display = 'none';
     }
+    // 无 canvas 时的 CSS 人形兜底
+    if (node.body) node.body.style.display = g ? '' : 'none';
   });
 }
 
@@ -2749,6 +3025,15 @@ function renderDex() {
         ? `<div class="fname">${fish.name}</div><div class="fmeta">${fmtKg(rec.maxKg)} · ×${rec.count}</div>`
         : `<div class="fname">? ? ?</div><div class="fmeta">未发现</div>`;
 
+      // §4.3：未获得用同一轮廓的纯黑剪影，形状不剧透
+      if (PX_ON) {
+        const c = window.PX.fishImage(fish.id, 32, { silhouette: !rec });
+        if (c) {
+          c.className = 'fpic';
+          cell.insertBefore(c, cell.firstChild);
+        }
+      }
+
       row.appendChild(cell);
     });
 
@@ -2780,6 +3065,7 @@ function switchTab(name) {
   if (name === 'night') {
     renderStage();
     if (rt.stage === 'menu') renderMenu();
+    if (rt.stage === 'service') pxLayoutDining();
   }
 }
 
@@ -2929,6 +3215,27 @@ function updateDebug() {
 (function boot() {
   state = load();
   migrateStaff();
+
+  // 像素层：先挂 class 再建 canvas，nopx 时整套退回 DOM 盒子
+  if (PX_ON) {
+    document.documentElement.classList.add('px');
+    px.fish = document.getElementById('fish-canvas');
+    const pxErrs = window.PX.validate(FISH);
+    if (pxErrs.length) {
+      console.error('[pixel]', pxErrs);
+      PX_ON = false;
+      document.documentElement.classList.remove('px');
+      document.documentElement.classList.add('nopx');
+    } else if (px.fish) {
+      pxLayoutFishing();
+      window.PX.mount(px.fish, window.PX.fishingScene(() => ({ phase: rt.phase })));
+    }
+    // resize 重排提到 PX_ON 层：即使某一块 canvas 缺失，另一块仍能跟随窗口重算
+    window.addEventListener('resize', () => { pxLayoutFishing(); pxLayoutDining(); });
+  } else {
+    document.documentElement.classList.add('nopx');
+  }
+
   render();
   renderCatchList();
   renderStage();
