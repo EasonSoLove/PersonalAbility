@@ -1277,7 +1277,7 @@ const GUEST_PATIENCE = 8;      // 顾客耐心（秒）
 const EAT_TIME = 2;            // 用餐时长（秒）
 const WASABI_MAX = 100;
 const WASABI_COST = 8;         // 每上一道菜消耗
-const WASABI_REFILL = 15;      // 每次点击补充
+const WASABI_REFILL = 6;       // 每次点击补充（低于一盘菜的 8，需连点才够一盘）
 const DIRTY_RATE = 0.5;        // 离席后留脏桌概率
 
 /* ==========================================================
@@ -1389,6 +1389,10 @@ function formOf(fish) {
   return (rec && rec.form) || fish.form;
 }
 
+/** 形态在首次捕获时摇定，之后不可更改（DESIGN §5.3） */
+const FORMS = ['s', 'k', 'g'];
+function rollForm() { return FORMS[Math.floor(Math.random() * FORMS.length)]; }
+
 function dishNameOf(fish) {
   return dishName(fish.name, formOf(fish));
 }
@@ -1460,6 +1464,9 @@ function miss(reason) {
   el.hint.textContent = reason === 'early' ? '提竿太早，鱼跑了' : '慢了一步，鱼脱钩了';
   setStatus(reason === 'early' ? '提竿太早 · 次数已消耗' : '反应慢了一步 · 次数已消耗');
 
+  // 保底计数：失手同样消耗一次抛竿，计入「未出同品级」（DESIGN §4.2）
+  state.sameTierStreak += 1;
+
   renderCastUI();
   checkDayEnd();
 }
@@ -1479,6 +1486,7 @@ function succeed() {
   const forceSame = state.sameTierStreak >= SAME_TIER_PITY;
   const tier = rollTier(state.rodTier, forceSame);
 
+  // 每次抛竿只计一次：命中同品级清零，其余（含失手，见 miss）累加
   if (tier === state.rodTier) state.sameTierStreak = 0;
   else state.sameTierStreak += 1;
 
@@ -1490,7 +1498,8 @@ function succeed() {
   let isNew = false, newRecord = false;
   const rec = state.dex[fish.id];
   if (!rec) {
-    state.dex[fish.id] = { count: 1, maxKg: kg };
+    // 形态随首获摇定并永久写入存档（DESIGN §5.3）
+    state.dex[fish.id] = { count: 1, maxKg: kg, form: rollForm() };
     isNew = true;
   } else {
     rec.count += 1;
