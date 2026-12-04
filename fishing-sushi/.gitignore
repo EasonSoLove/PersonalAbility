@@ -1,0 +1,4 @@
+# 预览与测试产物，不入库
+tests/artifacts/
+node_modules/
+package-lock.json
