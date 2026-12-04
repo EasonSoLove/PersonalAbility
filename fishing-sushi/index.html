@@ -624,6 +624,18 @@
 
   .bubble:hover { background: #fff; }
 
+  /* 稀有食客：金边 + 贵客标记 */
+  .bubble.rare {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 2px rgba(224, 184, 60, .25);
+  }
+  .bubble.rare::before {
+    content: "贵客 ";
+    color: #9a6f10;
+    font-weight: bold;
+    letter-spacing: 1px;
+  }
+
   .bubble.eaten {
     background: #2f5a44;
     color: #cfe8d8;
@@ -1866,13 +1878,22 @@ function spawnGuest() {
   const idx = svc.seats.findIndex(s => !s.guest && !s.dirty);
   if (idx < 0) { svc.lost++; return; }
 
-  // 按售价加权
-  const totalW = avail.reduce((a, m) => a + Math.max(1, m.price), 0);
-  let r = Math.random() * totalW;
-  let picked = avail[avail.length - 1];
-  for (const m of avail) {
-    r -= Math.max(1, m.price);
-    if (r <= 0) { picked = m; break; }
+  // 稀有食客：魅力越高越容易来（5% + 魅力×1%，封顶 15%）
+  const rare = Math.random() < Math.min(0.15, 0.05 + bestStat('charm') * 0.01);
+
+  let picked;
+  if (rare) {
+    // 必点菜单上最贵的菜
+    picked = avail.reduce((best, m) => (m.price > best.price ? m : best), avail[0]);
+  } else {
+    // 按售价加权
+    const totalW = avail.reduce((a, m) => a + Math.max(1, m.price), 0);
+    let r = Math.random() * totalW;
+    picked = avail[avail.length - 1];
+    for (const m of avail) {
+      r -= Math.max(1, m.price);
+      if (r <= 0) { picked = m; break; }
+    }
   }
 
   svc.seats[idx].guest = {
@@ -1882,7 +1903,9 @@ function spawnGuest() {
     price: picked.price,
     color: picked.color,
     state: 'wait',
-    patience: svc.patience,
+    // 稀有食客耐心更宽（对决中同样按 svc.patience 折半后 ×1.5）
+    patience: svc.patience * (rare ? 1.5 : 1),
+    rare,
     eat: 0,
   };
 }
@@ -1908,9 +1931,13 @@ function serve(i, silent) {
   svc.revenue += item.price;
   svc.served++;
 
-  // 魅力：按概率给小费
+  // 小费：稀有食客必给双倍；其余按魅力概率给
   const charm = bestStat('charm');
-  if (charm > 0 && Math.random() < charm * 0.03) {
+  if (g.rare) {
+    const tip = Math.round(item.price * TIP_RATE * 2);
+    svc.revenue += tip;
+    svc.tips += tip;
+  } else if (charm > 0 && Math.random() < charm * 0.03) {
     const tip = Math.round(item.price * TIP_RATE);
     svc.revenue += tip;
     svc.tips += tip;
@@ -2030,6 +2057,7 @@ function renderService() {
       bubble.style.display = '';
       body.style.display = '';
       bubble.textContent = g.dish;
+      bubble.classList.toggle('rare', !!g.rare);
       bubble.classList.toggle('eaten', g.state === 'eat');
 
       if (g.state === 'wait') {
