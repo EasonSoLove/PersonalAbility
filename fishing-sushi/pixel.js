@@ -639,217 +639,234 @@
 
   /* ========================================================
      PART 5 · 人形部件（§5.1 §5.2，共 21 个）
-     键位：k 描边 / h 发 / H 发高光 / s 肤 / S 肤暗 / e 眼 /
-           c 衣 / C 衣高光 / d 衣暗 / o 鞋 / . 透明
+     尺寸（口径 B，对齐参考实现的 1.9 头身）：头 14×16 / 躯干 14×8 /
+     腿 14×6 / 帽 14×5 / 道具 6×6，全高 30，坐姿 16+8=24
+     键位：k 描边 / h 发 / H 发高光 / s 肤 / S 肤暗 / e 眼 / p 腮 /
+           c 衣 / C 衣高光 / m 衣暗 / d 滚边（腰带·围巾·袖口·领口）/
+           t 裤 / o 鞋 / . 透明
+     头发占头上部 9 行、面部只留 4 行——这是 30px 下读得出「人」的关键
      ======================================================== */
   var PX_HEAD = {
+    // 短发：发顶 7 行、面部 6 行（发/脸 ≈ 44:37，接近参考实现的 55:45）
     short: [
-      '...kkkkkk...',
-      '..khhhhhhk..',
-      '.khhhhhhhhk.',
-      '.khhhHHhhhk.',
-      '.khsssssshk.',
-      '.kssseesssk.',
-      '.khsssssshk.',
-      '..kssssssk..',
-      '...kSSSSk...',
-      '....kssk....',
-      '....kSSk....',
-      '....kkkk....',
+      '...kkkkkkkk...',
+      '.kkhhhhhhhhkk.',
+      'khhhhhhhhhhhhk',
+      'khhhhHHhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khsssssssssshk',
+      'khssessssesshk',
+      'khpssssssssphk',
+      'khsssssssssshk',
+      'khsssssssssshk',
+      '.kSSSSSSSSSSk.',
+      '.....kSSk.....',
+      '.....kSSk.....',
+      '....kcccck....',
     ],
+    // 丸子：顶部发髻占 3 行
     bun: [
-      '.....kk.....',
-      '....khhk....',
-      '...kkhhkk...',
-      '..khhhhhhk..',
-      '.khhhhhhhhk.',
-      '.khhhHHhhhk.',
-      '.khsssssshk.',
-      '.kssseesssk.',
-      '..kssssssk..',
-      '...kSSSSk...',
-      '....kssk....',
-      '....kkkk....',
+      '.....kkkk.....',
+      '....khhhhk....',
+      '..kkhhhhhhkk..',
+      'khhhhhhhhhhhhk',
+      'khhhhHHhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khsssssssssshk',
+      'khssessssesshk',
+      'khpssssssssphk',
+      'khsssssssssshk',
+      'khsssssssssshk',
+      '.kSSSSSSSSSSk.',
+      '.....kSSk.....',
+      '.....kSSk.....',
+      '....kcccck....',
     ],
+    // 长发：发列一直垂到颈侧
     long: [
-      '...kkkkkk...',
-      '..khhhhhhk..',
-      '.khhhhhhhhk.',
-      '.khhhHHhhhk.',
-      '.khsssssshk.',
-      '.kssseesssk.',
-      '.khsssssshk.',
-      '.khssssssHk.',
-      '.khsssssshk.',
-      '..kSSSSSSk..',
-      '...kkkkkk...',
-      '....kkkk....',
+      '...kkkkkkkk...',
+      '.kkhhhhhhhhkk.',
+      'khhhhhhhhhhhhk',
+      'khhhhHHhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khsssssssssshk',
+      'khssessssesshk',
+      'khpssssssssphk',
+      'khsssssssssshk',
+      'khsssssssssshk',
+      '.khSSSSSSSSHk.',
+      '.khk.kSSk.khk.',
+      '..kk.kSSk.kk..',
+      '....kcccck....',
     ],
+    // 光头
     bald: [
-      '...kkkkkk...',
-      '..kssssssk..',
-      '.kssssssssk.',
-      '.ksssSSsssk.',
-      '.kssssssssk.',
-      '.ksseessssk.',
-      '.kssssssssk.',
-      '..kssssssk..',
-      '...kSSSSk...',
-      '....kssk....',
-      '....kSSk....',
-      '....kkkk....',
+      '...kkkkkkkk...',
+      '.kksssssssskk.',
+      'kssssssssssssk',
+      'kssssssssssssk',
+      'kssssssssssssk',
+      'kssssssssssssk',
+      'kssssssssssssk',
+      'kssssssssssssk',
+      'ksssessssesssk',
+      'ksspsssssspssk',
+      'kssssssssssssk',
+      'kssssssssssssk',
+      '.kSSSSSSSSSSk.',
+      '.....kSSk.....',
+      '.....kSSk.....',
+      '....kcccck....',
     ],
+    // 头巾
     band: [
-      '..kkkkkkkk..',
-      '.kCCCCCCCCk.',
-      '.kcccccccck.',
-      '.khsssssshk.',
-      '.khsssssshk.',
-      '.kssseesssk.',
-      '.khsssssshk.',
-      '..kssssssk..',
-      '...kSSSSk...',
-      '....kssk....',
-      '....kSSk....',
-      '....kkkk....',
+      '...kkkkkkkk...',
+      '..kcccccccck..',
+      '.kCCCCCCCCCCk.',
+      '.kcccccccccck.',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khsssssssssshk',
+      'khssessssesshk',
+      'khpssssssssphk',
+      'khsssssssssshk',
+      'khsssssssssshk',
+      '.kSSSSSSSSSSk.',
+      '.....kSSk.....',
+      '.....kSSk.....',
+      '....kcccck....',
     ],
+    // 厨师帽底（帽檐压在发顶上）
     chefbase: [
-      '...kkkkkk...',
-      '..kcccccck..',
-      '.kcccccccck.',
-      '.kCCCCCCCCk.',
-      '.khsssssshk.',
-      '.kssseesssk.',
-      '.khsssssshk.',
-      '..kssssssk..',
-      '...kSSSSk...',
-      '....kssk....',
-      '....kSSk....',
-      '....kkkk....',
+      '..kkkkkkkkkk..',
+      '.kcccccccccck.',
+      '.kCCCCCCCCCCk.',
+      '.kcccccccccck.',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khhhhhhhhhhhhk',
+      'khsssssssssshk',
+      'khssessssesshk',
+      'khpssssssssphk',
+      'khsssssssssshk',
+      'khsssssssssshk',
+      '.kSSSSSSSSSSk.',
+      '.....kSSk.....',
+      '.....kSSk.....',
+      '....kcccck....',
     ],
   };
 
+  /* 躯干：整体一块，靠滚边（d）做视觉焦点。
+     在 30px 下把手臂单独描边会变成两根悬空的柱子，参考实现同样不做手臂分离；
+     bare（裸臂）是唯一例外——肤色与衣色天然分得开，才画臂列 */
   var PX_BODY = {
     robe: [
       '...kcccccck...',
-      '...kcccccck...',
-      '..kkcccccckk..',
-      '.kCkcccccckCk.',
-      '.kCkcccccckCk.',
-      '.kckcccccckck.',
-      '..kkcccccckk..',
-      '..kcccccccck..',
-      '..kcccccccck..',
-      '..kddddddddk..',
-      '...kddddddk...',
-      '....kkkkkk....',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kddddddddddk.',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kkcccccccckk.',
     ],
     apron: [
       '...kcccccck...',
-      '...kcccccck...',
-      '..kkcccccckk..',
-      '.kCkcccccckCk.',
-      '.kCkCCCCCCkCk.',
-      '.kckCddddCkck.',
-      '..kkCddddCkk..',
-      '..kcCCCCCCck..',
-      '..kcCddddCck..',
-      '..kcdddddddk..',
-      '...kddddddk...',
-      '....kkkkkk....',
+      '.kccdccccdcck.',
+      '.kccdccccdcck.',
+      '.kddddddddddk.',
+      '.kccddddddcck.',
+      '.kccddddddcck.',
+      '.kccddddddcck.',
+      '.kkddddddddkk.',
     ],
     shirt: [
       '...kcccccck...',
-      '...kcccccck...',
-      '..kkcCccCckk..',
-      '.kCkcCccCckCk.',
-      '.kCkcccccckCk.',
-      '.kckcccccckck.',
-      '..kkcccccckk..',
-      '..kcccccccck..',
-      '..kcccccccck..',
-      '..kcdddddddk..',
-      '...kddddddk...',
-      '....kkkkkk....',
+      '.kccccddcccck.',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kkcccccccckk.',
     ],
     work: [
       '...kcccccck...',
-      '...kcccccck...',
-      '..kkcccccckk..',
-      '.kCkcdddddkCk.',
-      '.kCkcdCCddkCk.',
-      '.kckcdddddkck.',
-      '..kkcdddddkk..',
-      '..kcdddddddk..',
-      '..kcdddddddk..',
-      '..kcdddddddk..',
-      '...kddddddk...',
-      '....kkkkkk....',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kddddddddddk.',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kcccccccccck.',
+      '.kkcccccccckk.',
     ],
     bare: [
       '...kcccccck...',
-      '...kssssssk...',
-      '..kksssssskk..',
-      '.kskssssssksk.',
-      '.kskssssssksk.',
-      '.kSkcccccckSk.',
-      '..kkcccccckk..',
-      '..kcccccccck..',
-      '..kcccccccck..',
-      '..kddddddddk..',
-      '...kddddddk...',
-      '....kkkkkk....',
+      '.kskccccccksk.',
+      '.kskccccccksk.',
+      '.kskddddddksk.',
+      '.kskccccccksk.',
+      '.kskccccccksk.',
+      '.kskccccccksk.',
+      '.kkkcccccckkk.',
     ],
   };
 
   var PX_LEGS = {
     stand: [
-      '..kcckcck.',
-      '..kcckcck.',
-      '..kcckcck.',
-      '..kcckcck.',
-      '..kookook.',
-      '..kkkkkkk.',
+      '...kttkkttk...',
+      '...kttkkttk...',
+      '...kttkkttk...',
+      '...kttkkttk...',
+      '...kookkook...',
+      '...kkkkkkkk...',
     ],
     sit: [
-      '..........',
-      '..........',
-      '..........',
-      '..........',
-      '.kooooook.',
-      '.kkkkkkkk.',
+      '..............',
+      '..............',
+      '..............',
+      '..............',
+      '..kttttttttk..',
+      '..kkkkkkkkkk..',
     ],
     crouch: [
-      '..........',
-      '..........',
-      '.kcckcck..',
-      '.kookook..',
-      '.kkkkkkk..',
-      '..........',
+      '..............',
+      '...kttkkttk...',
+      '...kookkook...',
+      '...kkkkkkkk...',
+      '..............',
+      '..............',
     ],
   };
 
   var PX_HAT = {
     chef: [
-      '..kkkkkkkk..',
-      '.kCCCCCCCCk.',
-      '.kCCCCCCCCk.',
-      '..kCCCCCCk..',
-      '...kkkkkk...',
+      '...kkkkkkkk...',
+      '.kCCCCCCCCCCk.',
+      '.kCCCCCCCCCCk.',
+      '..kCCCCCCCCk..',
+      '..kkkkkkkkkk..',
     ],
     band: [
-      '............',
-      '..kkkkkkkk..',
-      '.kCCCCCCCCk.',
-      '.kcccccccck.',
-      '..kkkkkkkk..',
+      '..............',
+      '..kkkkkkkkkk..',
+      '.kCCCCCCCCCCk.',
+      '.kcccccccccck.',
+      '..kkkkkkkkkk..',
     ],
     none: [
-      '............',
-      '............',
-      '............',
-      '............',
-      '............',
+      '..............',
+      '..............',
+      '..............',
+      '..............',
+      '..............',
     ],
   };
 
@@ -893,21 +910,29 @@
   };
   var PART_COUNT = 6 + 5 + 3 + 3 + 4;
 
-  /** 部件调色板：k/h/H/s/S/e/c/C/d/o 十个键 */
+  /** 部件调色板：k/h/H/s/S/e/p/c/C/m/d/t/o 十三个键 */
   function partPal(spec) {
     var s = spec.pal || {};
-    return {
-      k: s.outline || '#141018',
-      h: s.hair || '#2a1f1a',
-      H: s.hairHi || mix(s.hair || '#2a1f1a', '#ffffff', 0.3),
-      s: s.skin || '#f0c8a0',
-      S: s.skinDark || tone(s.skin || '#f0c8a0', 0.78),
-      e: s.eye || '#141018',
-      c: s.cloth || '#8e3b46',
-      C: s.clothHi || mix(s.cloth || '#8e3b46', '#ffffff', 0.22),
-      d: s.clothDark || tone(s.cloth || '#8e3b46', 0.72),
-      o: s.shoe || '#2f2a26',
+    var cloth = s.cloth || '#8e3b46';
+    var skin = s.skin || '#f2cca6';
+    var pal = {
+      k: s.outline || '#3b2433',
+      h: s.hair || '#2a2228',
+      H: s.hairHi || mix(s.hair || '#2a2228', '#ffffff', 0.22),
+      s: skin,
+      S: s.skinDark || mix(skin, '#b8604a', 0.25),
+      e: s.eye || '#3b2433',
+      p: s.cheek || mix(skin, '#ff7a8a', 0.45),
+      c: cloth,
+      C: s.clothHi || mix(cloth, '#ffffff', 0.22),
+      m: s.clothDark || mix(cloth, '#3b2433', 0.22),
+      d: s.trim || mix(cloth, '#3b2433', 0.38),
+      t: s.legs || '#4a4a5a',
+      o: s.shoe || '#5a4038',
     };
+    // 眨眼：把眼位换回肤色
+    if (spec.blink) pal.e = pal.s;
+    return pal;
   }
 
   /** 裁剪前 n 行（体型/年龄差异靠裁行实现，§5.1） */
@@ -918,7 +943,8 @@
 
   /**
    * 人形拼装。坐标 (x,y) 是脚底基准点（站姿 y 为脚下沿）。
-   * spec: { head, body, legs, hat, prop, pal, sit, bodyRows, headRows, legRows, facing, hatDy, propDy }
+   * spec: { head, body, legs, hat, prop, pal, sit, bodyRows, headRows,
+   *         facing, hatDy, propDx, propDy, blink }
    */
   function drawChar(B, x, y, spec) {
     var pal = partPal(spec);
@@ -928,8 +954,9 @@
     var hatRows = PX_HAT[spec.hat || 'none'] || PX_HAT.none;
     var propRows = spec.prop ? PX_PROP[spec.prop] : null;
 
-    var hh = headRows.length, bh = bodyRows.length, lh = 6;
-    var total = hh + bh + (spec.sit ? 6 : lh);
+    var hh = headRows.length, bh = bodyRows.length;
+    var legOffset = spec.sit ? 2 : 0;
+    var total = hh + bh + (spec.sit ? 0 : legRows.length);
     var top = y - total;
 
     var flip = spec.facing === -1;
@@ -944,35 +971,35 @@
       }
     }
     function stampAll(rows, sx, sy) { stampRows(rows, sx, sy, pal); }
-    // 水平镜像以自身中心为轴：内容翻转，位置不变
-    function mx(sx) { return sx; }
 
     // 腿（先画，被躯干遮住上沿）
-    stampAll(legRows, mx(x - 5, 10), top + hh + bh);
+    stampAll(legRows, x - 7, top + hh + bh + legOffset);
     // 躯干
-    stampAll(bodyRows, mx(x - 7, 14), top + hh);
+    stampAll(bodyRows, x - 7, top + hh);
     // 头
-    stampAll(headRows, mx(x - 6, 12), top);
+    stampAll(headRows, x - 7, top);
     // 帽（与发顶重叠，不额外增高，§5.2；可换独立帽色）
     if (spec.hat && spec.hat !== 'none') {
       var hatPal = spec.hatPal ? Object.assign({}, pal, spec.hatPal) : pal;
-      stampRows(hatRows, x - 6, top - (spec.hatDy || 0), hatPal);
+      stampRows(hatRows, x - 7, top - (spec.hatDy || 0), hatPal);
     }
     // 道具：贴在手边（躯干宽 14，右手在 x+4 起）
     if (propRows) {
       var px2 = flip ? x - 8 + (spec.propDx || 0) : x + 3 + (spec.propDx || 0);
-      stampAll(propRows, px2, top + hh + 5 + (spec.propDy || 0));
+      stampAll(propRows, px2, top + hh + 3 + (spec.propDy || 0));
     }
     return total;
   }
-
   /* ---------- 角色档案（§5.4 差异化） ---------- */
   var SKINS = ['#f2cca6', '#d9a173', '#a9764c'];
   var CLOTHS = ['#8e3b46', '#2f4f6f', '#3f6b5a'];
+  var TRIMS = ['#f0e2c0', '#b8283a', '#3f6b5a'];
+  var TROUSERS = ['#3a3a48', '#4a3a2a', '#2f3a4a'];
+  // 体型差异靠裁躯干行数：瘦 6 / 普通 7 / 壮 8
   var BUILDS = [
-    { key: 'slim', headRows: 12, bodyRows: 11, w: 1 },
-    { key: 'adult', headRows: 12, bodyRows: 12, w: 1 },
-    { key: 'stout', headRows: 12, bodyRows: 12, w: 1.08 },
+    { key: 'slim', headRows: 16, bodyRows: 7 },
+    { key: 'adult', headRows: 16, bodyRows: 7 },
+    { key: 'stout', headRows: 16, bodyRows: 8 },
   ];
   var HEADS = ['short', 'bun', 'long', 'bald', 'band'];
 
@@ -988,17 +1015,23 @@
     };
   }
 
-  function guestSpec(look, rare) {
+  function guestSpec(look, rare, blink) {
     var b = BUILDS[look.build] || BUILDS[1];
+    var n = ((look.build || 0) * 3 + (look.skin || 0) * 3 + (look.cloth || 0));
     var pal = {
       skin: SKINS[look.skin],
       cloth: CLOTHS[look.cloth],
+      trim: TRIMS[n % TRIMS.length],
+      legs: TROUSERS[n % TROUSERS.length],
     };
-    if (rare) { pal.cloth = '#c9a227'; pal.clothHi = '#f3e0a0'; pal.clothDark = '#8a6a12'; }
+    if (rare) {
+      pal.cloth = '#c9a227'; pal.clothHi = '#f3e0a0';
+      pal.clothDark = '#8a6a12'; pal.trim = '#7a2a3a';
+    }
     return {
       head: look.head, body: look.body, legs: 'sit', sit: true,
       headRows: b.headRows, bodyRows: b.bodyRows,
-      pal: pal, hat: 'none', prop: null,
+      pal: pal, hat: 'none', prop: null, blink: !!blink,
     };
   }
 
@@ -1008,17 +1041,23 @@
     opts = opts || {};
     if (opts.ame) {
       return {
-        head: 'bun', body: 'apron', legs: 'stand', sit: false,
-        pal: { hair: '#b9b3ac', skin: SKINS[0], cloth: '#e6dcc8', clothDark: '#b8ab92', clothHi: '#fbf6ea' },
+        head: 'bun', body: 'apron', legs: 'stand', sit: false, bodyRows: 7,
+        pal: {
+          hair: '#b9b3ac', skin: SKINS[0], cloth: '#e6dcc8',
+          clothDark: '#b8ab92', clothHi: '#fbf6ea', trim: '#c9a27a', legs: '#5a4a3a',
+        },
         hat: 'band', prop: 'cloth', propDy: 0,
       };
     }
     return {
-      head: 'band', body: 'apron', legs: 'stand', sit: false,
-      pal: { hair: '#2a1f1a', skin: SKINS[1], cloth: '#33404f', clothDark: '#232c37', clothHi: '#4d5d70' },
-      hat: 'chef', hatDy: 1, prop: SKILL_PROP[skillKey] || null,
+      head: 'band', body: 'apron', legs: 'stand', sit: false, bodyRows: 8,
+      pal: {
+        hair: '#2a2228', skin: SKINS[1], cloth: '#33404f',
+        clothDark: '#232c37', clothHi: '#4d5d70', trim: '#e9e4d8', legs: '#2b3340',
+      },
+      hat: 'chef', hatDy: 0, prop: SKILL_PROP[skillKey] || null,
       // 厨师帽是白帽，与深色制服分开取色
-      hatPal: { c: '#e9e4d8', C: '#ffffff', d: '#c3bcac' },
+      hatPal: { c: '#e9e4d8', C: '#ffffff', m: '#c3bcac', d: '#c3bcac' },
     };
   }
 
@@ -1185,15 +1224,16 @@
 
   /** 一张桌子（台面 + 前脸）。画在客人之后，用前脸遮住坐姿下摆 */
   function drawTable(B, s) {
-    B.rect(s.x - 9, s.y - 11, 18, 3, '#7b5636');
-    B.rect(s.x - 9, s.y - 11, 18, 1, '#a97c4e');
-    B.rect(s.x - 9, s.y - 8, 18, 8, '#5b4029');
-    for (var vx = s.x - 7; vx < s.x + 8; vx += 5) B.rect(vx, s.y - 7, 1, 7, '#4a3222');
-    B.rect(s.x - 10, s.y - 11, 1, 11, '#3d2a1e');
-    B.rect(s.x + 9, s.y - 11, 1, 11, '#3d2a1e');
+    // 台面压低到 y-6：坐姿只裁 6px，客人的头与肩才露得出来
+    B.rect(s.x - 9, s.y - 6, 18, 3, '#7b5636');
+    B.rect(s.x - 9, s.y - 6, 18, 1, '#a97c4e');
+    B.rect(s.x - 9, s.y - 3, 18, 3, '#5b4029');
+    for (var vx = s.x - 7; vx < s.x + 8; vx += 5) B.rect(vx, s.y - 2, 1, 2, '#4a3222');
+    B.rect(s.x - 10, s.y - 6, 1, 6, '#3d2a1e');
+    B.rect(s.x + 9, s.y - 6, 1, 6, '#3d2a1e');
     // 盘
-    B.rect(s.x - 3, s.y - 13, 6, 1, '#ded7c8');
-    B.rect(s.x - 2, s.y - 14, 4, 1, '#f0ebdf');
+    B.rect(s.x - 3, s.y - 8, 6, 1, '#ded7c8');
+    B.rect(s.x - 2, s.y - 9, 4, 1, '#f0ebdf');
   }
 
   /* ---------- 蒸汽 / 灯笼 / 灯光 ---------- */
@@ -1255,7 +1295,9 @@
         var bob = Math.round(Math.sin(t * 2.1 + phase) * 0.5);
         if (g.state === 'eat') bob += 1;
         var look = seat._look || guestLook(i);
-        var sp = guestSpec(look, g.rare);
+        // 眨眼：每 3.7 秒一瞬（§5.3 idle 的附加细节）
+        var blink = (t % 3.7) < 0.16;
+        var sp = guestSpec(look, g.rare, blink);
         B.shadow(pos.x, pos.y, 6);
         drawChar(B, pos.x, pos.y + bob, sp);
       }
@@ -1276,10 +1318,10 @@
         if (seat.dirty && !seat.guest) {
           var n = seat.cleaning > 0 ? 2 : 4;
           for (var k = 0; k < n; k++) {
-            B.set(pos.x - 5 + k * 3, pos.y - 12, '#3a2a1c');
-            B.set(pos.x - 4 + k * 3, pos.y - 11, '#2f2116');
+            B.set(pos.x - 5 + k * 3, pos.y - 7, '#3a2a1c');
+            B.set(pos.x - 4 + k * 3, pos.y - 6, '#2f2116');
           }
-          B.set(pos.x + 2, pos.y - 13, '#3a2a1c');
+          B.set(pos.x + 2, pos.y - 8, '#3a2a1c');
         }
       }
     });
@@ -1555,11 +1597,15 @@
       }
     }
 
-    // 人形部件宽度必须与声明一致
-    var widths = { head: 12, body: 14, legs: 10, hat: 12, prop: 6 };
+    // 部件尺寸（口径 B：头 14×16 / 躯干 14×8 / 腿 14×6 / 帽 14×5 / 道具 6×6）
+    var widths = { head: 14, body: 14, legs: 14, hat: 14, prop: 6 };
+    var heights = { head: 16, body: 8, legs: 6, hat: 5, prop: 6 };
     Object.keys(PART_SETS).forEach(function (kind) {
       var set = PART_SETS[kind];
       Object.keys(set).forEach(function (name) {
+        if (set[name].length !== heights[kind]) {
+          errs.push('部件 ' + kind + '.' + name + ' 行数 ' + set[name].length + '，应为 ' + heights[kind]);
+        }
         set[name].forEach(function (row, i) {
           if (row.length !== widths[kind]) {
             errs.push('部件 ' + kind + '.' + name + ' 第 ' + i + ' 行宽 ' + row.length + '，应为 ' + widths[kind]);
