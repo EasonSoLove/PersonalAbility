@@ -233,11 +233,11 @@ const RODS = [
    店铺等级
    ---------------------------------------------------------- */
 const SHOPS = [
-  { level: 1, name: '小店', rodTier: 1,  seats: 4, menuSlots: 3, staffSlots: 0 },
-  { level: 2, name: '食堂', rodTier: 3,  seats: 5, menuSlots: 4, staffSlots: 1 },
-  { level: 3, name: '名店', rodTier: 5,  seats: 6, menuSlots: 5, staffSlots: 2 },
-  { level: 4, name: '老铺', rodTier: 8,  seats: 7, menuSlots: 6, staffSlots: 3 },
-  { level: 5, name: '传奇', rodTier: 10, seats: 8, menuSlots: 8, staffSlots: 4 },
+  { level: 1, name: '小店', rodTier: 1,  seats: 4, menuSlots: 3, staffSlots: 0, hallSlots: 0, kitchenSlots: 0 },
+  { level: 2, name: '食堂', rodTier: 3,  seats: 5, menuSlots: 4, staffSlots: 1, hallSlots: 1, kitchenSlots: 0 },
+  { level: 3, name: '名店', rodTier: 5,  seats: 6, menuSlots: 5, staffSlots: 2, hallSlots: 1, kitchenSlots: 1 },
+  { level: 4, name: '老铺', rodTier: 8,  seats: 7, menuSlots: 6, staffSlots: 3, hallSlots: 2, kitchenSlots: 1 },
+  { level: 5, name: '传奇', rodTier: 10, seats: 8, menuSlots: 8, staffSlots: 4, hallSlots: 2, kitchenSlots: 2 },
 ];
 
 /* ----------------------------------------------------------

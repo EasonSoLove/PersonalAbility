@@ -928,6 +928,17 @@
   .staff-chip .st { color: var(--faint); }
   .staff-chip.temp { border-color: var(--warm); }
 
+  /* 员工详情里的调岗按钮 */
+  .role-btn {
+    background: var(--panel-2); color: var(--gold);
+    border: 1px solid var(--line);
+    padding: 2px 8px; margin-left: 8px;
+    font-family: var(--mono); font-size: 10px;
+    cursor: pointer;
+  }
+  .role-btn:hover:not(:disabled) { border-color: var(--gold); }
+  .role-btn:disabled { opacity: .35; cursor: default; color: var(--faint); }
+
   /* ==========================================================
      弹窗
      ========================================================== */
@@ -1493,7 +1504,8 @@ function succeed() {
   const pool = fishesOfTier(tier);
   const fish = pool[Math.floor(Math.random() * pool.length)];
   const kg = rollKg(fish);
-  const portions = portionsOf(fish, kg);
+  // 料理高手（厨房）出肉 +10%（DESIGN §8.2）
+  const portions = Math.round(portionsOf(fish, kg) * (hasSkill('cook', 'kitchen') ? 1.1 : 1));
 
   let isNew = false, newRecord = false;
   const rec = state.dex[fish.id];
@@ -1768,9 +1780,9 @@ function tick() {
     svc.wasabi = Math.min(WASABI_MAX, svc.wasabi + 22 * dt);
   }
 
-  // 传菜：按服务属性决定频率，自动给等待中的顾客上菜
-  if (hasSkill('serve')) {
-    const best = bestStat('serve');
+  // 传菜：按服务属性决定频率，自动给等待中的顾客上菜（仅大堂生效）
+  if (hasSkill('serve', 'hall')) {
+    const best = bestStat('serve', 'hall');
     const interval = Math.max(0.9, 2.4 - best * 0.13);
     svc.autoServeAcc += dt;
     if (svc.autoServeAcc >= interval) {
@@ -1866,8 +1878,8 @@ function serve(i, silent) {
   }
 
   g.state = 'eat';
-  // 料理：缩短用餐时间，提高翻台
-  g.eat = EAT_TIME * Math.max(0.55, 1 - bestStat('cook') * 0.04);
+  // 料理：缩短用餐时间，提高翻台（仅厨房生效）
+  g.eat = EAT_TIME * Math.max(0.55, 1 - bestStat('cook', 'kitchen') * 0.04);
 
   renderService();
   renderMenuLive();
@@ -2052,6 +2064,32 @@ function toast(msg) {
    ========================================================== */
 let candSeq = 1;
 
+/* ---------- 岗位：大堂 / 厨房（DESIGN §8.3） ---------- */
+const ROLE_NAME = { hall: '大堂', kitchen: '厨房' };
+
+function roleCap(role) {
+  const sh = currentShop();
+  return (role === 'kitchen' ? sh.kitchenSlots : sh.hallSlots) || 0;
+}
+
+function roleCount(role, exceptId) {
+  return state.staff.filter(s => s.id !== exceptId && !s.slotFree && s.role === role).length;
+}
+
+function roleFree(role, exceptId) { return roleCount(role, exceptId) < roleCap(role); }
+
+/** 实际占位的员工数（阿梅这类义务帮忙的不占位） */
+function staffUsed() { return state.staff.filter(s => !s.slotFree).length; }
+
+/** 旧存档兼容：补岗位字段；阿梅属性归零（§8.4 不带收入加成） */
+function migrateStaff() {
+  state.staff.forEach(s => {
+    if (!s.role) s.role = 'hall';
+    if (s.slotFree === undefined) s.slotFree = !!s.temp;
+    if (s.id === 'AME') { s.cook = 0; s.serve = 0; s.charm = 0; s.role = 'hall'; s.slotFree = true; }
+  });
+}
+
 function genCandidate() {
   const skill = STAFF_SKILLS[Math.floor(Math.random() * STAFF_SKILLS.length)];
   const name = STAFF_NAMES[Math.floor(Math.random() * STAFF_NAMES.length)];
@@ -2077,9 +2115,16 @@ function refreshCandidates() {
   state.candidates = [0, 1, 2].map(() => genCandidate());
 }
 
-function hasSkill(key) { return state.staff.some(s => s.skill === key); }
+/** role 省略 = 全店；指定则只看该岗位（DESIGN §8.2 技能按岗位生效） */
+function hasSkill(key, role) {
+  return state.staff.some(s => s.skill === key && (!role || s.role === role));
+}
 
-function bestStat(key) { return state.staff.reduce((m, s) => Math.max(m, s[key] || 0), 0); }
+/** role 省略 = 全店取最高；指定则只看该岗位的属性（DESIGN §8.1） */
+function bestStat(key, role) {
+  const pool = role ? state.staff.filter(s => s.role === role) : state.staff;
+  return pool.reduce((m, s) => Math.max(m, s[key] || 0), 0);
+}
 
 function wageTotal() { return state.staff.reduce((a, s) => a + (s.wage || 0), 0); }
 
@@ -2089,8 +2134,11 @@ function hireCandidate(idx) {
   const slots = currentShop().staffSlots;
   const msg = document.getElementById('hire-msg');
 
-  if (state.staff.length >= slots) { msg.textContent = '员工位满了，先升店铺'; return; }
+  if (staffUsed() >= slots) { msg.textContent = '员工位满了，先升店铺'; return; }
   if (state.coins < c.price) { msg.textContent = '金币不够'; return; }
+
+  // 入职即定岗：先补大堂，再补厨房（配额由店铺等级决定）
+  c.role = roleFree('hall') ? 'hall' : 'kitchen';
 
   state.coins -= c.price;
   state.staff.push(c);
@@ -2099,32 +2147,34 @@ function hireCandidate(idx) {
   render();
   renderStaffBar();
   renderHire();
-  msg.textContent = c.name + ' 加入了';
+  msg.textContent = c.name + ' 加入了 · ' + ROLE_NAME[c.role];
 }
 
 function renderStaffBar() {
   const slots = currentShop().staffSlots;
+  const used = staffUsed();
   const host = document.getElementById('staff-info');
   const btn = document.getElementById('btn-hire');
   if (!host) return;
 
   if (!state.staff.length) {
-    host.innerHTML = `<span style="color:var(--faint)">还没有店员，全靠自己扛</span>　位 ${state.staff.length}/${slots}`;
+    host.innerHTML = `<span style="color:var(--faint)">还没有店员，全靠自己扛</span>　位 ${used}/${slots}`;
   } else {
     host.innerHTML = state.staff.map(s => `
       <span class="staff-chip ${s.temp ? 'temp' : ''}" data-sid="${s.id}">
         ${s.name}<span class="st">Lv.${s.level || 1}</span><span class="sk">·${s.skillName}</span>
+        <span class="st">${s.temp ? '·临时' : '·' + (ROLE_NAME[s.role] || '大堂')}</span>
         <span class="st">${s.wage ? '工' + fmt(s.wage) : '义务'}</span>
       </span>`).join('') +
-      `<span style="color:var(--faint)">位 ${state.staff.length}/${slots}</span>`;
+      `<span style="color:var(--faint)">位 ${used}/${slots}</span>`;
 
     host.querySelectorAll('[data-sid]').forEach(node => {
       node.onclick = () => openStaff(node.dataset.sid);
     });
   }
 
-  btn.disabled = state.staff.length >= slots;
-  btn.textContent = state.staff.length >= slots ? '已 满' : '招 人';
+  btn.disabled = used >= slots;
+  btn.textContent = used >= slots ? '已 满' : '招 人';
 }
 
 /* ---------- 店员详情：培训 / 解雇 ---------- */
@@ -2157,13 +2207,24 @@ function renderStaffDetail() {
   document.getElementById('stf-name').textContent = s.name + '　Lv.' + lv;
   document.getElementById('stf-skill').textContent = s.skillName + ' · ' + s.skillDesc;
 
+  // 调岗：只在大堂/厨房都开放在位时才可切
+  const target = s.role === 'kitchen' ? 'hall' : 'kitchen';
+  const canSwap = !s.temp && roleFree(target, s.id);
+  const roleHtml = s.temp
+    ? '<span style="color:var(--warm)">临时</span>'
+    : `${ROLE_NAME[s.role] || '大堂'}　<button class="role-btn" id="btn-role"${canSwap ? '' : ' disabled'}>换到${ROLE_NAME[target]}</button>`;
+
   document.getElementById('stf-body').innerHTML = `
-    <div class="battle-line"><span>料理</span><b>${s.cook}</b></div>
-    <div class="battle-line"><span>服务</span><b>${s.serve}</b></div>
-    <div class="battle-line"><span>魅力</span><b>${s.charm}</b></div>
+    <div class="battle-line"><span>岗位</span><b>${roleHtml}</b></div>
+    <div class="battle-line"><span>料理 · 厨房生效</span><b>${s.cook}</b></div>
+    <div class="battle-line"><span>服务 · 大堂生效</span><b>${s.serve}</b></div>
+    <div class="battle-line"><span>魅力 · 小费</span><b>${s.charm}</b></div>
     <div class="battle-line"><span>每晚工资</span><b>${s.wage ? fmt(s.wage) : '义务'}</b></div>
     <div class="battle-line"><span>下一级培训费</span><b class="${maxed ? '' : 'gold'}">${maxed ? '已满级' : fmt(cost) + ' 金'}</b></div>
     <div class="battle-line"><span>升级效果</span><b>三项各 +1，工资 +8%</b></div>`;
+
+  const btnR = document.getElementById('btn-role');
+  if (btnR && canSwap) btnR.onclick = doSwitchRole;
 
   const btnT = document.getElementById('btn-train');
   btnT.disabled = !!s.temp || maxed || state.coins < cost;
@@ -2172,6 +2233,18 @@ function renderStaffDetail() {
   const btnF = document.getElementById('btn-fire');
   btnF.disabled = !!s.temp;
   btnF.textContent = s.temp ? '不 能 解 雇' : '解 雇';
+}
+
+function doSwitchRole() {
+  const s = state.staff.find(x => x.id === staffSel);
+  if (!s || s.temp) return;
+  const msg = document.getElementById('stf-msg');
+  const target = s.role === 'kitchen' ? 'hall' : 'kitchen';
+  if (!roleFree(target, s.id)) { msg.textContent = ROLE_NAME[target] + '已经满了'; return; }
+  s.role = target;
+  renderStaffBar();
+  renderStaffDetail();
+  msg.textContent = '调到' + ROLE_NAME[target];
 }
 
 function doTrain() {
@@ -2211,9 +2284,10 @@ function doFire() {
 function renderHire() {
   const host = document.getElementById('cand-grid');
   const slots = currentShop().staffSlots;
-  const full = state.staff.length >= slots;
+  const used = staffUsed();
+  const full = used >= slots;
   document.getElementById('hire-sub').textContent =
-    `三个人来面试，挑一个　·　员工位 ${state.staff.length}/${slots}`;
+    `三个人来面试，挑一个　·　员工位 ${used}/${slots}（大堂 ${roleCap('hall')} · 厨房 ${roleCap('kitchen')}）`;
 
   if (!state.candidates.length) {
     host.innerHTML = '<div class="empty-tip" style="grid-column:1/-1">本周没人来面试<br>下周再登广告</div>';
@@ -2359,8 +2433,10 @@ function updateAme() {
     state.staff.push({
       id: 'AME', name: '阿梅',
       skill: 'clean', skillName: '清洁', skillDesc: '自动擦桌',
-      cook: 3, serve: 4, charm: 6,
+      // §8.4：只解决操作疲劳，不带任何客流或收入加成，也不占员工位
+      cook: 0, serve: 0, charm: 0,
       price: 0, wage: 0, temp: true, level: 1,
+      role: 'hall', slotFree: true,
     });
     return '阿梅来了（义务帮忙）';
   }
@@ -2712,6 +2788,7 @@ function updateDebug() {
    ========================================================== */
 (function boot() {
   state = load();
+  migrateStaff();
   render();
   renderCatchList();
   renderStage();
@@ -2785,6 +2862,7 @@ function updateDebug() {
         skill: k, skillName: sk.name, skillDesc: sk.desc,
         cook: 7, serve: 7, charm: 7,
         price: 20000, wage: 300, level: 1,
+        role: i < 3 ? 'hall' : 'kitchen', slotFree: false,
       };
     });
     render();
